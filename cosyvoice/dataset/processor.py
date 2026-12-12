@@ -356,7 +356,7 @@ def dynamic_batch(data, max_frames_in_batch=12000, mode='train'):
         new_sample_frames = sample['speech_feat'].size(0)
         longest_frames = max(longest_frames, new_sample_frames)
         frames_after_padding = longest_frames * (len(buf) + 1)
-        if frames_after_padding > max_frames_in_batch:
+        if buf and frames_after_padding > max_frames_in_batch:
             yield buf
             buf = [sample]
             longest_frames = new_sample_frames
