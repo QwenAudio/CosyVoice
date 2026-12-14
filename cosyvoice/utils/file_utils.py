@@ -16,6 +16,7 @@
 
 import os
 import json
+import tempfile
 import torch
 import torchaudio
 import logging
@@ -112,7 +113,23 @@ def export_cosyvoice2_vllm(model, model_path, device):
     model.llm.model.config.use_bias = use_bias
     model.llm.model.save_pretrained(model_path)
     if use_bias is True:
-        os.system('sed -i s@Qwen2ForCausalLM@CosyVoice2ForCausalLM@g {}/config.json'.format(os.path.abspath(model_path)))
+        config_dir = os.path.abspath(model_path)
+        config_path = os.path.join(config_dir, 'config.json')
+        with open(config_path, 'r', encoding='utf-8', newline='') as f:
+            config_text = f.read()
+        updated_text = config_text.replace('Qwen2ForCausalLM', 'CosyVoice2ForCausalLM')
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                'w', encoding='utf-8', newline='', dir=config_dir, delete=False
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(updated_text)
+            os.replace(tmp_path, config_path)
+        except Exception:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
     model.llm.model.config.vocab_size = tmp_vocab_size
     model.llm.model.config.tie_word_embeddings = tmp_tie_embedding
     model.llm.model.set_input_embeddings(embed_tokens)
