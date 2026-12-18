@@ -63,6 +63,9 @@ def spell_out_number(text: str, inflect_parser):
 # 2. cal sentence len according to lang
 # 3. split sentence according to puncatation
 def split_paragraph(text: str, tokenize, lang="zh", token_max_n=80, token_min_n=60, merge_len=20, comma_split=False):
+    if text == '':
+        return []
+
     def calc_utt_length(_text: str):
         if lang == "zh":
             return len(_text)
@@ -94,7 +97,7 @@ def split_paragraph(text: str, tokenize, lang="zh", token_max_n=80, token_min_n=
         if c in pounc:
             if len(text[st: i]) > 0:
                 utts.append(text[st: i] + c)
-            if i + 1 < len(text) and text[i + 1] in ['"', '”']:
+            if i + 1 < len(text) and text[i + 1] in ['"', '”'] and len(utts) > 0:
                 tmp = utts.pop(-1)
                 utts.append(tmp + text[i + 1])
                 st = i + 2
