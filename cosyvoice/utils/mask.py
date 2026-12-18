@@ -151,10 +151,12 @@ def subsequent_chunk_mask(
          [1, 1, 1, 1],
          [1, 1, 1, 1]]
     """
-    # NOTE this modified implementation meets onnx export requirements, but it doesn't support num_left_chunks
     pos_idx = torch.arange(size, device=device)
     block_value = (torch.div(pos_idx, chunk_size, rounding_mode='trunc') + 1) * chunk_size
     ret = pos_idx.unsqueeze(0) < block_value.unsqueeze(1)
+    if num_left_chunks >= 0:
+        start = block_value - (num_left_chunks + 1) * chunk_size
+        ret = ret & (pos_idx.unsqueeze(0) >= start.unsqueeze(1))
     return ret
 
 
