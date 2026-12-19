@@ -82,6 +82,8 @@ class Executor:
                     model.train()
                 if (batch_idx + 1) % info_dict["accum_grad"] == 0:
                     self.step += 1
+        if info_dict['train_engine'] == 'torch_ddp' and info_dict['accum_grad'] > 1:
+            optimizer.zero_grad()
         dist.barrier()
         self.cv(model, cv_data_loader, writer, info_dict, on_batch_end=True)
 
