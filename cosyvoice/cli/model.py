@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import os
-from typing import Generator
+from typing import Generator, Optional
 import torch
 import numpy as np
 import threading
@@ -29,7 +29,7 @@ from cosyvoice.utils.common import TrtContextWrapper
 class CosyVoiceModel:
 
     def __init__(self,
-                 llm: torch.nn.Module,
+                 llm: Optional[torch.nn.Module],
                  flow: torch.nn.Module,
                  hift: torch.nn.Module,
                  fp16: bool = False):
@@ -52,7 +52,7 @@ class CosyVoiceModel:
         # rtf and decoding related
         self.stream_scale_factor = 1
         assert self.stream_scale_factor >= 1, 'stream_scale_factor should be greater than 1, change it according to your actual rtf'
-        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if torch.cuda.is_available() else nullcontext()
+        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if (torch.cuda.is_available() and self.llm is not None) else nullcontext()
         self.lock = threading.Lock()
         # dict used to store session related variable
         self.tts_speech_token_dict = {}
@@ -63,8 +63,9 @@ class CosyVoiceModel:
         self.silent_tokens = []
 
     def load(self, llm_model, flow_model, hift_model):
-        self.llm.load_state_dict(torch.load(llm_model, map_location=self.device, weights_only=True), strict=True)
-        self.llm.to(self.device).eval()
+        if self.llm is not None and llm_model is not None:
+            self.llm.load_state_dict(torch.load(llm_model, map_location=self.device, weights_only=True), strict=True)
+            self.llm.to(self.device).eval()
         self.flow.load_state_dict(torch.load(flow_model, map_location=self.device, weights_only=True), strict=True)
         self.flow.to(self.device).eval()
         # in case hift_model is a hifigan model
@@ -73,10 +74,11 @@ class CosyVoiceModel:
         self.hift.to(self.device).eval()
 
     def load_jit(self, llm_text_encoder_model, llm_llm_model, flow_encoder_model):
-        llm_text_encoder = torch.jit.load(llm_text_encoder_model, map_location=self.device)
-        self.llm.text_encoder = llm_text_encoder
-        llm_llm = torch.jit.load(llm_llm_model, map_location=self.device)
-        self.llm.llm = llm_llm
+        if self.llm is not None and llm_text_encoder_model is not None and llm_llm_model is not None:
+            llm_text_encoder = torch.jit.load(llm_text_encoder_model, map_location=self.device)
+            self.llm.text_encoder = llm_text_encoder
+            llm_llm = torch.jit.load(llm_llm_model, map_location=self.device)
+            self.llm.llm = llm_llm
         flow_encoder = torch.jit.load(flow_encoder_model, map_location=self.device)
         self.flow.encoder = flow_encoder
 
@@ -99,6 +101,8 @@ class CosyVoiceModel:
         return {'min_shape': min_shape, 'opt_shape': opt_shape, 'max_shape': max_shape, 'input_names': input_names}
 
     def llm_job(self, text, prompt_text, llm_prompt_speech_token, llm_embedding, uuid):
+        if self.llm is None:
+            raise RuntimeError('LLM is not loaded (load_llm=False); cannot run llm_job().')
         cur_silent_token_num, max_silent_token_num = 0, 5
         with self.llm_context, torch.cuda.amp.autocast(self.fp16 is True and hasattr(self.llm, 'vllm') is False):
             if isinstance(text, Generator):
@@ -177,6 +181,8 @@ class CosyVoiceModel:
             llm_prompt_speech_token=torch.zeros(1, 0, dtype=torch.int32),
             flow_prompt_speech_token=torch.zeros(1, 0, dtype=torch.int32),
             prompt_speech_feat=torch.zeros(1, 0, 80), source_speech_token=torch.zeros(1, 0, dtype=torch.int32), stream=False, speed=1.0, **kwargs):
+        if source_speech_token.shape[1] == 0 and self.llm is None:
+            raise RuntimeError('LLM is not loaded (load_llm=False). Only voice conversion (inference_vc) is supported without LLM.')
         # this_uuid is used to track variables related to this inference thread
         this_uuid = str(uuid.uuid1())
         with self.lock:
@@ -245,7 +251,7 @@ class CosyVoiceModel:
 class CosyVoice2Model(CosyVoiceModel):
 
     def __init__(self,
-                 llm: torch.nn.Module,
+                 llm: Optional[torch.nn.Module],
                  flow: torch.nn.Module,
                  hift: torch.nn.Module,
                  fp16: bool = False):
@@ -266,7 +272,7 @@ class CosyVoice2Model(CosyVoiceModel):
         # speech fade in out
         self.speech_window = np.hamming(2 * self.source_cache_len)
         # rtf and decoding related
-        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if torch.cuda.is_available() else nullcontext()
+        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if (torch.cuda.is_available() and self.llm is not None) else nullcontext()
         self.lock = threading.Lock()
         # dict used to store session related variable
         self.tts_speech_token_dict = {}
@@ -279,6 +285,8 @@ class CosyVoice2Model(CosyVoiceModel):
         self.flow.encoder = flow_encoder
 
     def load_vllm(self, model_dir):
+        if self.llm is None:
+            raise RuntimeError('LLM is not loaded (load_llm=False); cannot call load_vllm().')
         export_cosyvoice2_vllm(self.llm, model_dir, self.device)
         from vllm import EngineArgs, LLMEngine
         engine_args = EngineArgs(model=model_dir,
@@ -330,6 +338,8 @@ class CosyVoice2Model(CosyVoiceModel):
             llm_prompt_speech_token=torch.zeros(1, 0, dtype=torch.int32),
             flow_prompt_speech_token=torch.zeros(1, 0, dtype=torch.int32),
             prompt_speech_feat=torch.zeros(1, 0, 80), source_speech_token=torch.zeros(1, 0, dtype=torch.int32), stream=False, speed=1.0, **kwargs):
+        if source_speech_token.shape[1] == 0 and self.llm is None:
+            raise RuntimeError('LLM is not loaded (load_llm=False). Only voice conversion (inference_vc) is supported without LLM.')
         # this_uuid is used to track variables related to this inference thread
         this_uuid = str(uuid.uuid1())
         with self.lock:
@@ -397,7 +407,7 @@ class CosyVoice2Model(CosyVoiceModel):
 class CosyVoice3Model(CosyVoice2Model):
 
     def __init__(self,
-                 llm: torch.nn.Module,
+                 llm: Optional[torch.nn.Module],
                  flow: torch.nn.Module,
                  hift: torch.nn.Module,
                  fp16: bool = False):
@@ -413,7 +423,7 @@ class CosyVoice3Model(CosyVoice2Model):
         self.stream_scale_factor = 2
         assert self.stream_scale_factor >= 1, 'stream_scale_factor should be greater than 1, change it according to your actual rtf'
         # rtf and decoding related
-        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if torch.cuda.is_available() else nullcontext()
+        self.llm_context = torch.cuda.stream(torch.cuda.Stream(self.device)) if (torch.cuda.is_available() and self.llm is not None) else nullcontext()
         self.lock = threading.Lock()
         # dict used to store session related variable
         self.tts_speech_token_dict = {}
