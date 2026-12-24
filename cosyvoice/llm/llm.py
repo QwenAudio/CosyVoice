@@ -589,7 +589,10 @@ class Qwen2LM(TransformerLM):
             lm_input = torch.concat([lm_input, self.llm.model.model.embed_tokens(prompt_text[:, :eop_index + 1])], dim=1)
             prompt_text = prompt_text[:, eop_index + 1:]
         text_cache = self.llm.model.model.embed_tokens(prompt_text)
-        next_fill_index = (int(prompt_speech_token.shape[1] / self.mix_ratio[1]) + 1) * self.mix_ratio[1] - prompt_speech_token.shape[1]
+        # NOTE without prompt speech, 5 text tokens are fed first and fill_token follows mix_ratio[1] speech tokens;
+        # otherwise fill_token is due once the last (possibly partial) prompt chunk is completed, i.e. right away if it is full
+        prompt_speech_len = prompt_speech_token.shape[1]
+        next_fill_index = -prompt_speech_len % self.mix_ratio[1] if prompt_speech_len != 0 else self.mix_ratio[1]
         for this_text in text:
             text_cache = torch.concat([text_cache, self.llm.model.model.embed_tokens(this_text)], dim=1)
             # prompt_speech_token_emb not empty, try append to lm_input
@@ -604,7 +607,7 @@ class Qwen2LM(TransformerLM):
                     break
             # no prompt_speech_token_emb remain, can decode some speech token
             if prompt_speech_token_emb.size(1) == 0:
-                if (len(out_tokens) != 0 and out_tokens[-1] == self.fill_token) or (len(out_tokens) == 0 and lm_input.size(1) == 1):
+                if (len(out_tokens) != 0 and out_tokens[-1] == self.fill_token) or (len(out_tokens) == 0 and prompt_speech_len == 0):
                     logging.info('get fill token, need to append more text token')
                     if text_cache.size(1) >= self.mix_ratio[0]:
                         lm_input_text = text_cache[:, :self.mix_ratio[0]]
