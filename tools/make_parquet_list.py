@@ -77,9 +77,10 @@ if __name__ == "__main__":
 
     utt2wav, utt2text, utt2spk = {}, {}, {}
     with open('{}/wav.scp'.format(args.src_dir)) as f:
-        for l in f:
-            l = l.replace('\n', '').split()
-            utt2wav[l[0]] = l[1]
+        for line in f:
+            if line.strip():
+                utt, wav_path = line.strip().split(maxsplit=1)
+                utt2wav[utt] = wav_path
     with open('{}/text'.format(args.src_dir)) as f:
         for l in f:
             l = l.replace('\n', '').split()
