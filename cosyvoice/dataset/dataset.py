@@ -89,6 +89,8 @@ class DistributedSampler:
                 List: data list after sample
         """
         data = list(range(len(data)))
+        if not data:
+            return []
         # force datalist even
         if self.partition:
             if self.shuffle:
