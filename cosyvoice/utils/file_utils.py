@@ -28,7 +28,9 @@ def read_lists(list_file):
     lists = []
     with open(list_file, 'r', encoding='utf8') as fin:
         for line in fin:
-            lists.append(line.strip())
+            path = line.strip()
+            if path:
+                lists.append(path)
     return lists
 
 
