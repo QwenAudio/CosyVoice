@@ -44,10 +44,9 @@ def parquet_opener(data, mode='train'):
         try:
             for df in pq.ParquetFile(url).iter_batches(batch_size=64):
                 df = df.to_pandas()
-                for i in range(len(df)):
-                    sample.update(dict(df.loc[i]))
-                    # NOTE do not return sample directly, must initialize a new dict
-                    yield {**sample}
+                # A saved pandas index may not restart at zero for each batch.
+                for row in df.to_dict(orient="records"):
+                    yield {**sample, **row}
         except Exception as ex:
             logging.warning('Failed to open {}, ex info {}'.format(url, ex))
 
