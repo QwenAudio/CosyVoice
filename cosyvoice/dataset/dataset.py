@@ -144,7 +144,8 @@ def Dataset(data_list_file,
     dataset = DataList(lists,
                        shuffle=shuffle,
                        partition=partition)
-    # map partial arg to padding func
+    # Bind dataset-specific options without replacing the caller's shared stages.
+    data_pipeline = list(data_pipeline)
     for i in range(1, len(data_pipeline)):
         if data_pipeline[i].func.__name__ == 'compute_fbank' and gan is True:
             data_pipeline[i] = partial(data_pipeline[i], token_mel_ratio=0)
