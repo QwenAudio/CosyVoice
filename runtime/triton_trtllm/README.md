@@ -16,7 +16,7 @@ The baseline acceleration solution for CosyVoice2, using the original UNet-based
 
 ### [CosyVoice2 + DiT Token2Wav](README.Cosyvoice2.DiT.md)
 
-Replaces the UNet Token2Wav with a DiT-based Token2Wav module from [Step-Audio2](https://github.com/stepfun-ai/Step-Audio-2). Supports disaggregated deployment where the LLM and Token2Wav run on separate GPUs for better resource utilization under high concurrency.
+Replaces the UNet Token2Wav with a DiT-based Token2Wav module from [Step-Audio2](https://github.com/stepfun-ai/Step-Audio2). Supports disaggregated deployment where the LLM and Token2Wav run on separate GPUs for better resource utilization under high concurrency.
 
 
 
