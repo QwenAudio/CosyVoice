@@ -223,6 +223,45 @@ class TransformerLM(torch.nn.Module):
             lm_input = self.speech_embedding.weight[top_ids].reshape(1, 1, -1)
 
 
+def _get_cache_seq_length(cache) -> int:
+    if cache is None:
+        return 0
+    if hasattr(cache, 'get_seq_length'):
+        return cache.get_seq_length()
+    return cache[0][0].size(2)
+
+
+def _align_cache_dtype(cache, dtype: torch.dtype):
+    if cache is None:
+        return None
+    if hasattr(cache, 'layers'):
+        for layer in cache.layers:
+            if getattr(layer, 'keys', None) is not None and layer.keys.dtype != dtype:
+                layer.keys = layer.keys.to(dtype)
+            if getattr(layer, 'values', None) is not None and layer.values.dtype != dtype:
+                layer.values = layer.values.to(dtype)
+        return cache
+    if hasattr(cache, 'key_cache') and hasattr(cache, 'value_cache'):
+        cache.key_cache = [
+            k.to(dtype) if k is not None and k.dtype != dtype else k
+            for k in cache.key_cache
+        ]
+        cache.value_cache = [
+            v.to(dtype) if v is not None and v.dtype != dtype else v
+            for v in cache.value_cache
+        ]
+        return cache
+    if isinstance(cache, tuple):
+        return tuple(
+            (
+                k.to(dtype) if k is not None and k.dtype != dtype else k,
+                v.to(dtype) if v is not None and v.dtype != dtype else v,
+            )
+            for k, v in cache
+        )
+    return cache
+
+
 class Qwen2Encoder(torch.nn.Module):
     def __init__(self, pretrain_path):
         super().__init__()
@@ -241,6 +280,7 @@ class Qwen2Encoder(torch.nn.Module):
 
     def forward_one_step(self, xs, masks, cache=None):
         input_masks = masks[:, -1, :]
+        cache = _align_cache_dtype(cache, xs.dtype)
         outs = self.model(
             inputs_embeds=xs,
             attention_mask=input_masks,
@@ -618,7 +658,7 @@ class Qwen2LM(TransformerLM):
                         logging.info('not enough text token to decode, wait for more')
                         continue
                 while True:
-                    seq_len = lm_input.shape[1] if cache is None else lm_input.shape[1] + cache[0][0].size(2)
+                    seq_len = lm_input.shape[1] + _get_cache_seq_length(cache)
                     y_pred, cache = self.llm.forward_one_step(lm_input,
                                                               masks=torch.tril(torch.ones((1, seq_len, seq_len), device=lm_input.device)).to(torch.bool),
                                                               cache=cache)
@@ -644,7 +684,7 @@ class Qwen2LM(TransformerLM):
         lm_input = torch.concat([lm_input, text_cache, task_id_emb], dim=1)
         logging.info('no more text token, decode until met eos')
         while True:
-            seq_len = lm_input.shape[1] if cache is None else lm_input.shape[1] + cache[0][0].size(2)
+            seq_len = lm_input.shape[1] + _get_cache_seq_length(cache)
             y_pred, cache = self.llm.forward_one_step(lm_input,
                                                       masks=torch.tril(torch.ones((1, seq_len, seq_len), device=lm_input.device)).to(torch.bool),
                                                       cache=cache)
